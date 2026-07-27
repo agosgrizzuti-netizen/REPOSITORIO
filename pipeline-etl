@@ -1,0 +1,127 @@
+# Pipeline ETL Completo — Documento de Entrega
+
+**Práctica:** Pipeline ETL Completo: de datos crudos a modelo confiable en Power BI
+**Contexto:** Analista de datos SSR en TechStore (distribuidora de tecnología LATAM)
+**Herramientas:** Power BI Desktop · Power Query · Lenguaje M
+
+---
+
+## 1. Resumen del trabajo
+
+Se conectó Power BI al archivo `Pipeline_ETL_Dataset.xlsx` y se importaron las cuatro
+tablas (`clientes`, `productos`, `ventas`, `categorias`) mediante **Transformar datos**,
+ingresando al Editor de Power Query sin cargar todavía.
+
+Con las herramientas de **Calidad de columnas**, **Distribución de columnas** y **Perfil de
+columna** (perfilado sobre todo el conjunto de datos) se detectaron seis problemas de
+calidad concentrados en las tablas `clientes` y `productos`. Cada uno se resolvió con un
+criterio técnico justificado, distinguiendo entre campos **críticos** (se elimina el
+registro) y campos de **segmentación no críticos** (se reemplaza el nulo).
+
+Finalmente se corrigieron los tipos de datos, se renombraron las consultas con el estándar
+`Dim_` / `Fact_`, se enriqueció la tabla de hechos mediante un **Merge**, y se documentaron
+dos consultas con comentarios técnicos en el Editor Avanzado.
+
+---
+
+## 2. Problemas detectados y decisiones tomadas
+
+### Tabla clientes → Dim_Clientes
+
+| Problema | Registro | Decisión | Justificación |
+|---|---|---|---|
+| id_cliente duplicado | María López (id=1) | **Eliminar** duplicado | `id_cliente` es la clave primaria de la dimensión. Power BI exige unicidad en la PK para crear la relación 1:N con `Fact_Ventas`; una clave repetida generaría una relación ambigua y rompería la integridad referencial del modelo. |
+| email nulo | Valentina Paz (id=9) | **Eliminar** el registro | El email es un campo clave de contacto. Un cliente sin email no puede ser validado ni contactado, y no existe un valor por defecto lógico. Se opta por eliminar en lugar de imputar para no introducir datos falsos en la dimensión. |
+| ciudad nula | Roberto Díaz (id=11) | **Reemplazar** por `"Sin datos"` | La ciudad es un atributo de segmentación, no crítico. El cliente sigue siendo válido (tiene email y país), por lo que conviene conservarlo y marcar explícitamente el dato faltante para poder detectarlo en reportes. |
+
+### Tabla productos → Dim_Productos
+
+| Problema | Registro | Decisión | Justificación |
+|---|---|---|---|
+| id_producto duplicado | Monitor 4K 27" (id=103) | **Eliminar** duplicado | `id_producto` es la clave primaria de la dimensión. La unicidad de la PK es indispensable para que Power BI establezca la relación 1:N con `Fact_Ventas`. |
+| precio nulo | SSD Externo 1TB (id=109) | **Eliminar** el registro | El precio es un campo monetario crítico: sin él no se pueden calcular ingresos, márgenes ni rentabilidad, y cualquier valor imputado sería inventado y distorsionaría el análisis financiero. Las ventas históricas de este producto se conservan en `Fact_Ventas` con su `precio_unitario` real registrado en cada transacción. |
+| categoria nula | Laptop Gaming Pro (id=111) | **Reemplazar** por `"Sin Categoría"` | La categoría es un atributo de segmentación, no una medida. El producto es válido (tiene precio y genera ventas), así que conviene conservarlo y marcar el faltante para poder clasificarlo más adelante. |
+
+**Criterio general aplicado:** en campos **críticos** (clave primaria, contacto primario,
+valores monetarios) el nulo o el duplicado se **elimina**, porque imputar un valor
+inventado corrompería el análisis. En campos de **segmentación no críticos** (ciudad,
+categoría) el nulo se **reemplaza** por un marcador explícito, para no perder registros ni
+transacciones válidas.
+
+---
+
+## 3. Transformaciones avanzadas
+
+### Tipos de datos corregidos
+
+| Columna | Tipo aplicado |
+|---|---|
+| Columnas de ID (id_cliente, id_producto, id_venta, id_categoria) | Número entero |
+| fecha_venta, fecha_registro | Fecha |
+| precio, costo, total_venta, descuento, precio_unitario | Número decimal |
+| cantidad, stock, activo | Número entero |
+| Nombres, categorías, canal, email, ciudad, país, etc. | Texto |
+
+Detalle relevante: `fecha_venta` y `fecha_registro` se importaban como número entero
+(serial de fecha de Excel) y se convirtieron a tipo **Fecha** para permitir análisis
+temporales correctos.
+
+### Nomenclatura profesional
+
+| Nombre original | Nombre final |
+|---|---|
+| clientes | Dim_Clientes |
+| productos | Dim_Productos |
+| categorias | Dim_Categorias |
+| ventas | Fact_Ventas |
+
+### Merge — enriquecimiento de Fact_Ventas
+
+Se combinó `Fact_Ventas` con `Dim_Productos` por `id_producto` (combinación **externa
+izquierda**, para conservar las 50 ventas) y se expandieron únicamente las columnas
+`nombre_producto` y `categoria`.
+
+Resultado esperado y confirmado: la combinación coincide con **45 de 50 filas**. Las 5
+filas sin coincidencia corresponden al producto id=109 (el SSD eliminado por precio nulo);
+esas ventas se conservan igualmente con las nuevas columnas en nulo, lo cual es coherente
+con la decisión tomada.
+
+---
+
+## 4. Documentación en lenguaje M
+
+Se documentaron con comentarios técnicos `//` en el Editor Avanzado las consultas
+**Dim_Clientes** y **Dim_Productos**, explicando el razonamiento detrás de cada paso clave
+(eliminación de duplicados por PK, tratamiento de nulos según criticidad del campo, y
+corrección de tipos), no la acción obvia.
+
+---
+
+## 5. Verificación y cierre
+
+| Tabla | Filas esperadas | Filas obtenidas |
+|---|---|---|
+| Dim_Clientes | 11 − 1 (email nulo) = 10 | 10 ✔ |
+| Dim_Productos | 12 − 1 (precio nulo) = 11 | 11 ✔ |
+| Fact_Ventas | 50 | 50 ✔ |
+| Dim_Categorias | 4 | 4 ✔ |
+
+Ninguna consulta presenta ícono de error. Tras **Cerrar y aplicar**, el modelo cargó sin
+errores. En la vista de modelo se establecieron las relaciones **Fact_Ventas → Dim_Productos**
+y **Fact_Ventas → Dim_Clientes** (ambas *muchos a uno*). `Dim_Categorias` se mantiene como
+tabla de referencia.
+
+---
+
+## 6. Criterios de aceptación cumplidos
+
+- [x] Las cuatro tablas cargadas sin errores con nomenclatura `Dim_` / `Fact_` correcta.
+- [x] Duplicados eliminados en `Dim_Clientes` y `Dim_Productos`.
+- [x] Nulos resueltos con decisión técnica justificada.
+- [x] Tipos de datos correctos en todas las columnas.
+- [x] Merge aplicado: `Fact_Ventas` incluye `nombre_producto` y `categoria`.
+- [x] Al menos dos consultas con comentarios técnicos en el Editor Avanzado.
+
+---
+
+**Archivo de entrega:** `Pipeline_ETL_Apellido_Nombre.pbix`
